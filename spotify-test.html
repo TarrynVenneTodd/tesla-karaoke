@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Spotify Test</title>
+<!--
+  Car Karaoke: Spotify test page. Answers one question before any rebuild: when music plays in the car's
+  own Spotify app, can a web page see the song and where it is, well enough to keep lyrics in time?
+  It signs in to Spotify (no server: PKCE), asks "what's playing" every 3 seconds, shows the song, the
+  device Spotify says is playing it, a ticking position, and the matching lyric line from LRCLIB.
+-->
+<style>
+:root{color-scheme:dark;--bg:#0b0e12;--card:#151a21;--line:#262e38;--ink:#eef2f6;--dim:#8d99a7;--faint:#56616e;
+  --ok:#3ddc84;--bad:#ff6b5b;--warn:#f5b941;--accent:#1ed760;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);padding:20px max(16px,3vw) 40px;line-height:1.35}
+h1{font-size:22px;margin:0;font-weight:600}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.chip{margin-left:auto;padding:8px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--dim);font-size:15px;display:flex;gap:8px;align-items:center}
+.chip i{width:10px;height:10px;border-radius:50%;background:var(--faint)}
+.chip.ok i{background:var(--ok)} .chip.bad i{background:var(--bad)} .chip.warn i{background:var(--warn)}
+.grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px}
+.card h2{margin:0 0 12px;font-size:14px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.title{font-size:clamp(28px,3.4vw,46px);font-weight:700;line-height:1.1;word-break:break-word}
+.artist{font-size:clamp(18px,2vw,26px);color:var(--dim);margin-top:6px}
+.device{margin-top:14px;font-size:17px}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:16px}
+.bar div{height:100%;width:0;background:var(--accent)}
+.time{display:flex;justify-content:space-between;color:var(--dim);font-size:16px;margin-top:6px;font-variant-numeric:tabular-nums}
+.lyric{font-size:clamp(26px,3vw,40px);font-weight:700;min-height:1.3em;line-height:1.2}
+.next{font-size:clamp(18px,2vw,26px);color:var(--faint);margin-top:10px;min-height:1.3em}
+.lstat{margin-top:14px;color:var(--dim);font-size:15px}
+.checks{list-style:none;margin:0;padding:0;display:grid;gap:10px;font-size:17px}
+.checks li{display:grid;grid-template-columns:28px 1fr;gap:6px;align-items:start}
+.checks b{font-weight:700}
+.checks .y{color:var(--ok)} .checks .n{color:var(--bad)} .checks .w{color:var(--warn)} .checks .q{color:var(--faint)}
+.checks small{display:block;color:var(--dim);font-size:14px}
+label{display:block;color:var(--dim);font-size:15px;margin:12px 0 6px}
+input{width:100%;font:inherit;font-size:18px;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.btns{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
+button{font:inherit;font-size:17px;font-weight:600;min-height:56px;padding:0 24px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#062b14}
+code{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:15px;word-break:break-all;user-select:all}
+ol{margin:8px 0 0;padding-left:22px;color:var(--dim);display:grid;gap:6px}
+ol b{color:var(--ink)}
+#log{font:13px ui-monospace,Menlo,Consolas,monospace;color:var(--dim);white-space:pre-wrap;max-height:220px;overflow:auto;margin:0}
+.full{grid-column:1/-1}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Spotify test</h1>
+  <div class="chip" id="chip"><i></i><span>Not signed in</span></div>
+</header>
+
+<div class="grid">
+  <section class="card full" id="setup">
+    <h2>Connect Spotify</h2>
+    <ol>
+      <li>In your Spotify developer app (developer.spotify.com/dashboard → your app → <b>Settings → Edit</b>), add this <b>Redirect URI</b> and save:<br><code id="redir"></code></li>
+      <li>Copy the app's <b>Client ID</b> (not the secret) and paste it here.</li>
+    </ol>
+    <label for="cid">Spotify Client ID</label>
+    <input id="cid" autocomplete="off" spellcheck="false" placeholder="32 letters and numbers">
+    <div class="btns"><button class="primary" id="connect">Connect Spotify</button></div>
+    <p class="lstat" id="setupNote"></p>
+  </section>
+
+  <section class="card">
+    <h2>Spotify says is playing</h2>
+    <div class="title" id="title">—</div>
+    <div class="artist" id="artist"></div>
+    <div class="device" id="device"></div>
+    <div class="bar"><div id="fill"></div></div>
+    <div class="time"><span id="pos">0:00.0</span><span id="state"></span><span id="dur">0:00</span></div>
+  </section>
+
+  <section class="card">
+    <h2>Lyrics at this moment</h2>
+    <div class="lyric" id="lyric"></div>
+    <div class="next" id="next"></div>
+    <div class="lstat" id="lstat">Waiting for a song</div>
+  </section>
+
+  <section class="card">
+    <h2>Checks</h2>
+    <ul class="checks" id="checks"></ul>
+    <div class="btns" id="ctl" hidden><button id="now">Check now</button><button id="off">Disconnect</button></div>
+  </section>
+
+  <section class="card">
+    <h2>Log</h2>
+    <pre id="log"></pre>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var SCOPES = 'user-read-playback-state user-read-currently-playing';
+  var POLL_MS = 3000;
+  var $ = function (id) { return document.getElementById(id); };
+  var REDIRECT = location.origin + location.pathname;
+
+  // ---------- storage (the car's browser may refuse or forget it; the page must still run) ----------
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem('spt.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem('spt.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+    del: function (k) { try { localStorage.removeItem('spt.' + k); } catch (e) {} }
+  };
+  // Coming back from the Spotify sign-in is not a new visit, so it doesn't count toward "remembers".
+  var returning = /[?&](code|error)=/.test(location.search);
+  var visits = store.get('visits', 0) + (returning ? 0 : 1), firstSeen = store.get('first', 0) || Date.now();
+  var canStore = store.set('visits', Math.max(1, visits)) && store.set('first', firstSeen);
+  visits = Math.max(1, visits);
+
+  // ---------- log ----------
+  var lines = [];
+  function log(m) {
+    var d = new Date(), t = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+    lines.unshift(t + '  ' + m); if (lines.length > 60) lines.length = 60;
+    $('log').textContent = lines.join('\n');
+  }
+  window.addEventListener('error', function (e) { log('Page error: ' + e.message); });
+
+  // ---------- state ----------
+  var S = {
+    cid: store.get('cid', ''), token: store.get('token', null),
+    lastOk: 0, lastMs: 0, polls: 0, fails: 0, backoff: 0, inflight: false, refreshed: 0,
+    item: null, playing: false, posAt: 0, posT: 0, device: null, sawCar: false, everPlaying: false, type: '',
+    lyr: null, lyrKey: '', lyrMsg: 'Waiting for a song', lyrFound: null
+  };
+
+  // A Client ID can also arrive in the address: .../test/#cid=XXXX (handy as a car bookmark).
+  var hm = /cid=([A-Za-z0-9]{20,40})/.exec(location.hash);
+  if (hm) { S.cid = hm[1]; store.set('cid', S.cid); history.replaceState(null, '', REDIRECT + location.search); }
+
+  // ---------- PKCE sign-in ----------
+  function rand(n) {
+    var c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~', a = new Uint8Array(n), s = '';
+    crypto.getRandomValues(a); for (var i = 0; i < n; i++) s += c[a[i] % c.length]; return s;
+  }
+  function b64url(buf) {
+    var b = new Uint8Array(buf), s = ''; for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  async function connect() {
+    var cid = $('cid').value.trim();
+    if (!/^[A-Za-z0-9]{20,40}$/.test(cid)) { $('setupNote').textContent = 'That doesn’t look like a Client ID. It is 32 letters and numbers.'; return; }
+    S.cid = cid; store.set('cid', cid);
+    if (!window.crypto || !crypto.subtle) { $('setupNote').textContent = 'This browser can’t do the secure sign-in (no crypto.subtle). Open the page from its https:// address.'; return; }
+    var verifier = rand(64), state = rand(16);
+    store.set('pkce', { v: verifier, s: state });
+    var ch = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    var q = new URLSearchParams({ response_type: 'code', client_id: cid, scope: SCOPES, redirect_uri: REDIRECT,
+      code_challenge_method: 'S256', code_challenge: ch, state: state });
+    log('Opening Spotify sign-in');
+    location.href = 'https://accounts.spotify.com/authorize?' + q.toString();
+  }
+  async function tokenCall(params) {
+    var res = await fetch('https://accounts.spotify.com/api/token', { method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params).toString() });
+    var j = {}; try { j = await res.json(); } catch (e) {}
+    return { ok: res.ok, status: res.status, j: j };
+  }
+  function saveToken(j) {
+    var prev = S.token || {};
+    S.token = { a: j.access_token, r: j.refresh_token || prev.r, exp: Date.now() + (j.expires_in || 3600) * 1000 };
+    store.set('token', S.token);
+  }
+  async function handleRedirect() {
+    var q = new URLSearchParams(location.search);
+    if (!q.has('code') && !q.has('error')) return;
+    history.replaceState(null, '', REDIRECT);
+    if (q.has('error')) { log('Spotify sign-in cancelled or refused: ' + q.get('error')); $('setupNote').textContent = 'Spotify said: ' + q.get('error'); return; }
+    var p = store.get('pkce', null); store.del('pkce');
+    if (!p || p.s !== q.get('state')) { log('Sign-in came back without a matching request. Press Connect again.'); $('setupNote').textContent = 'Sign-in didn’t match (the browser may not have kept it). Press Connect again.'; return; }
+    var r = await tokenCall({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT, client_id: S.cid, code_verifier: p.v });
+    if (r.ok) { saveToken(r.j); log('Signed in to Spotify'); }
+    else { log('Sign-in failed (' + r.status + '): ' + (r.j.error_description || r.j.error || '')); $('setupNote').textContent = 'Sign-in failed: ' + (r.j.error_description || r.j.error || r.status); }
+  }
+  async function access() {
+    if (!S.token) return null;
+    if (Date.now() < S.token.exp - 60000) return S.token.a;
+    if (!S.token.r) return null;
+    var r = await tokenCall({ grant_type: 'refresh_token', refresh_token: S.token.r, client_id: S.cid });
+    if (r.ok) { saveToken(r.j); S.refreshed = Date.now(); log('Sign-in renewed (refresh token works)'); return S.token.a; }
+    log('Sign-in renewal failed (' + r.status + '): ' + (r.j.error_description || r.j.error || ''));
+    if (r.status === 400 || r.status === 401) { S.token = null; store.del('token'); }
+    return null;
+  }
+
+  // ---------- what's playing ----------
+  async function poll() {
+    if (S.inflight || !S.token || Date.now() < S.backoff) return;
+    S.inflight = true;
+    try {
+      var a = await access();
+      if (!a) { render(); return; }
+      var t0 = performance.now();
+      var res = await fetch('https://api.spotify.com/v1/me/player?additional_types=episode', { headers: { Authorization: 'Bearer ' + a } });
+      var t1 = performance.now(), mid = (t0 + t1) / 2;
+      S.lastMs = Math.round(t1 - t0); S.polls++;
+      if (res.status === 204) { S.lastOk = Date.now(); S.item = null; S.playing = false; S.device = null; render(); return; }
+      if (res.status === 401) { S.token.exp = 0; log('Spotify: sign-in expired, renewing'); return; }
+      if (res.status === 403) { S.backoff = Date.now() + 30000; S.fails++; log('Spotify refused (403). Is your Spotify account added under User Management in the developer app, and is Premium active?'); render(); return; }
+      if (res.status === 429) { var ra = parseInt(res.headers.get('Retry-After') || '30', 10); S.backoff = Date.now() + Math.min(600, Math.max(5, ra)) * 1000; log('Spotify asked to slow down for ' + ra + ' s'); return; }
+      if (!res.ok) { S.fails++; log('Spotify error ' + res.status); render(); return; }
+      var j = await res.json();
+      S.lastOk = Date.now();
+      apply(j, mid);
+    } catch (e) {
+      S.fails++; log('Couldn’t reach Spotify: ' + (e && e.message || e));
+    } finally { S.inflight = false; }
+  }
+  function apply(j, mid) {
+    var it = j.item || null, prevId = S.item && S.item.id;
+    S.type = j.currently_playing_type || '';
+    S.item = it; S.playing = !!j.is_playing;
+    S.posAt = (j.progress_ms || 0) / 1000; S.posT = mid;
+    var dv = j.device || null;
+    if (dv && (!S.device || S.device.id !== dv.id)) log('Playing on: ' + dv.name + ' (' + dv.type + ')');
+    S.device = dv;
+    if (dv && (/automobile/i.test(dv.type) || /tesla|model\s?[3sxy]\b/i.test(dv.name))) S.sawCar = true;
+    if (it && S.playing) S.everPlaying = true;
+    if (it && it.id !== prevId) { log('Song: ' + it.name + ' – ' + artists(it)); loadLyrics(it); }
+    if (!it && S.type === 'ad') log('An ad is playing');
+    render();
+  }
+  function artists(it) { return (it.artists || []).map(function (a) { return a.name; }).join(', ') || (it.show && it.show.name) || ''; }
+  function pos() { return S.posAt + (S.playing ? (performance.now() - S.posT) / 1000 : 0); }
+
+  // ---------- lyrics (LRCLIB: free, time-stamped) ----------
+  function parseLrc(txt) {
+    var out = [];
+    txt.split(/\r?\n/).forEach(function (ln) {
+      var re = /\[(\d+):(\d+(?:\.\d+)?)\]/g, m, times = [], last = 0;
+      while ((m = re.exec(ln))) { times.push(+m[1] * 60 + +m[2]); last = re.lastIndex; }
+      var text = ln.slice(last).trim();
+      times.forEach(function (t) { out.push({ t: t, x: text }); });
+    });
+    return out.sort(function (a, b) { return a.t - b.t; });
+  }
+  async function loadLyrics(it) {
+    var key = it.id; S.lyrKey = key; S.lyr = null; S.lyrFound = null; S.lyrMsg = 'Looking up lyrics…'; render();
+    if (S.type === 'episode') { S.lyrMsg = 'A podcast, no lyrics'; S.lyrFound = false; render(); return; }
+    var art = (it.artists && it.artists[0] && it.artists[0].name) || '', dur = Math.round((it.duration_ms || 0) / 1000);
+    var got = null, t0 = performance.now();
+    try {
+      var q = new URLSearchParams({ track_name: it.name, artist_name: art, album_name: (it.album && it.album.name) || '', duration: String(dur) });
+      var r = await fetch('https://lrclib.net/api/get?' + q.toString());
+      if (r.ok) got = await r.json();
+      if (!got || !got.syncedLyrics) {
+        var r2 = await fetch('https://lrclib.net/api/search?' + new URLSearchParams({ track_name: it.name, artist_name: art }).toString());
+        if (r2.ok) {
+          var list = await r2.json(), best = null;
+          list.forEach(function (x) {
+            var sc = (x.syncedLyrics ? 0 : 100) + Math.abs((x.duration || 0) - dur);
+            if (!best || sc < best.sc) best = { sc: sc, x: x };
+          });
+          if (best && (best.x.syncedLyrics || !got)) got = best.x;
+        }
+      }
+    } catch (e) { if (S.lyrKey === key) { S.lyrMsg = 'Couldn’t reach the lyrics service'; S.lyrFound = false; log('LRCLIB unreachable: ' + (e && e.message || e)); render(); } return; }
+    if (S.lyrKey !== key) return;
+    var ms = Math.round(performance.now() - t0);
+    if (got && got.syncedLyrics) { S.lyr = parseLrc(got.syncedLyrics); S.lyrFound = true; S.lyrMsg = 'Timed lyrics found (' + S.lyr.length + ' lines, ' + ms + ' ms)'; }
+    else if (got && got.plainLyrics) { S.lyrFound = 'plain'; S.lyrMsg = 'Only untimed lyrics exist for this song'; }
+    else if (got && got.instrumental) { S.lyrFound = 'plain'; S.lyrMsg = 'Instrumental'; }
+    else { S.lyrFound = false; S.lyrMsg = 'No lyrics found for this song'; }
+    log(S.lyrMsg);
+    render();
+  }
+
+  // ---------- drawing ----------
+  function fmt(s, tenths) {
+    if (!(s >= 0)) s = 0;
+    var m = Math.floor(s / 60), r = s - m * 60;
+    return m + ':' + (r < 10 ? '0' : '') + (tenths ? r.toFixed(1) : Math.floor(r));
+  }
+  function row(st, label, note) {
+    var icon = { y: '✓', n: '✗', w: '!', q: '·' }[st];
+    return '<li><span class="' + st + '">' + icon + '</span><span><b>' + label + '</b>' + (note ? '<small>' + note + '</small>' : '') + '</span></li>';
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function render() {
+    var signed = !!S.token;
+    $('setup').hidden = signed; $('ctl').hidden = !signed;
+    var chip = $('chip'), cs = chip.querySelector('span'), age = S.lastOk ? (Date.now() - S.lastOk) / 1000 : Infinity;
+    if (!signed) { chip.className = 'chip'; cs.textContent = 'Not signed in'; }
+    else if (age < 10) { chip.className = 'chip ok'; cs.textContent = 'Connected · answered in ' + S.lastMs + ' ms'; }
+    else if (S.polls === 0) { chip.className = 'chip warn'; cs.textContent = 'Signed in, asking Spotify…'; }
+    else { chip.className = 'chip bad'; cs.textContent = 'No answer for ' + Math.round(age) + ' s'; }
+
+    var it = S.item;
+    $('title').textContent = it ? it.name : (signed && S.lastOk ? 'Nothing playing' : '—');
+    $('artist').textContent = it ? artists(it) : (signed && S.lastOk ? 'Play a song in the car’s Spotify app' : '');
+    $('device').innerHTML = S.device ? 'On: <b>' + esc(S.device.name) + '</b> <span style="color:var(--dim)">(' + esc(S.device.type) + ')</span>' : '';
+    $('state').textContent = it ? (S.playing ? 'Playing' : 'Paused') : '';
+
+    var ch = [];
+    ch.push(row(signed ? 'y' : 'n', signed ? 'Signed in to Spotify' : 'Not signed in yet', S.refreshed ? 'Sign-in renewed by itself at ' + new Date(S.refreshed).toLocaleTimeString() : ''));
+    if (signed) {
+      ch.push(row(S.lastOk ? 'y' : (S.fails ? 'n' : 'q'), 'Spotify answers this page', S.polls ? S.polls + ' checks, last took ' + S.lastMs + ' ms' + (S.fails ? ', ' + S.fails + ' failed' : '') : ''));
+      ch.push(row(S.everPlaying ? 'y' : 'q', S.everPlaying ? 'Spotify reports what’s playing' : 'Waiting for something to play'));
+      ch.push(row(S.sawCar ? 'y' : (S.device ? 'w' : 'q'), S.sawCar ? 'Spotify sees the car playing' : (S.device ? 'Playing on ' + esc(S.device.name) + ', not the car' : 'Car not seen yet'),
+        S.sawCar ? '' : 'Play something in the car’s own Spotify app'));
+      ch.push(row(S.lyrFound === true ? 'y' : S.lyrFound === 'plain' ? 'w' : S.lyrFound === false ? 'n' : 'q', S.lyrFound === null ? 'Lyrics: waiting for a song' : S.lyrMsg));
+    }
+    ch.push(row(canStore && visits > 1 ? 'y' : canStore ? 'q' : 'n',
+      !canStore ? 'This browser can’t save anything' : visits > 1 ? 'This browser remembers (visit ' + visits + ')' : 'First visit in this browser',
+      canStore ? 'First opened ' + new Date(firstSeen).toLocaleString() + '. Reopen the page later: if it still says visit 1, the browser forgets.' : 'You would need to sign in every time'));
+    $('checks').innerHTML = ch.join('');
+  }
+  // Position, bar and lyric line move every frame between Spotify's answers.
+  function frame() {
+    var it = S.item, p = pos(), d = it ? (it.duration_ms || 0) / 1000 : 0;
+    if (it && p > d) p = d;
+    $('pos').textContent = it ? fmt(p, true) : '0:00.0';
+    $('dur').textContent = it ? fmt(d) : '0:00';
+    $('fill').style.width = it && d ? (100 * p / d).toFixed(2) + '%' : '0';
+    var cur = '', nxt = '';
+    if (it && S.lyr && S.lyr.length) {
+      var i = -1; for (var k = 0; k < S.lyr.length; k++) { if (S.lyr[k].t <= p + 0.15) i = k; else break; }
+      cur = i >= 0 ? (S.lyr[i].x || '♪') : '♪'; nxt = S.lyr[i + 1] ? S.lyr[i + 1].x : '';
+    }
+    $('lyric').textContent = cur; $('next').textContent = nxt;
+    $('lstat').textContent = it ? S.lyrMsg : (S.token ? 'Waiting for a song' : 'Sign in first');
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- start ----------
+  $('redir').textContent = REDIRECT;
+  $('cid').value = S.cid;
+  $('connect').addEventListener('click', function () { connect().catch(function (e) { $('setupNote').textContent = 'Couldn’t start the sign-in: ' + (e && e.message || e); }); });
+  $('now').addEventListener('click', function () { S.backoff = 0; poll(); });
+  $('off').addEventListener('click', function () { store.del('token'); S.token = null; S.item = null; S.device = null; S.lastOk = 0; log('Disconnected'); render(); });
+  log(canStore ? 'Page opened (visit ' + visits + ' in this browser)' : 'Page opened (this browser can’t save settings)');
+  handleRedirect().then(function () {
+    render(); poll();
+    setInterval(poll, POLL_MS);
+    setInterval(render, 1000);
+    requestAnimationFrame(frame);
+  });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+})();
+</script>
+</body>
+</html>
