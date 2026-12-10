@@ -4,99 +4,119 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Spotify Test</title>
+<title>Car Karaoke</title>
 <!--
-  Car Karaoke: Spotify test page. Answers one question before any rebuild: when music plays in the car's
-  own Spotify app, can a web page see the song and where it is, well enough to keep lyrics in time?
-  It signs in to Spotify (no server: PKCE), asks "what's playing" every 3 seconds, shows the song, the
-  device Spotify says is playing it, a ticking position, and the matching lyric line from LRCLIB.
+  Car Karaoke (Spotify test build). Signs in to Spotify (no server: PKCE), asks "what's playing" every
+  3 seconds, and shows the song's time-stamped lyrics from LRCLIB as big karaoke lines that scroll in
+  time with the music. Song info, checks and the log sit in a thin bar and a Details panel.
 -->
 <style>
-:root{color-scheme:dark;--bg:#0b0e12;--card:#151a21;--line:#262e38;--ink:#eef2f6;--dim:#8d99a7;--faint:#56616e;
-  --ok:#3ddc84;--bad:#ff6b5b;--warn:#f5b941;--accent:#1ed760;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+:root{color-scheme:dark;--bg:#07090c;--card:#141920;--line:#262e38;--ink:#f4f7fa;--dim:#8d99a7;--faint:#4b5560;
+  --ok:#3ddc84;--bad:#ff6b5b;--warn:#f5b941;--accent:#1ed760;--ls:1;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);padding:20px max(16px,3vw) 40px;line-height:1.35}
-h1{font-size:22px;margin:0;font-weight:600}
-header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
-.chip{margin-left:auto;padding:8px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--dim);font-size:15px;display:flex;gap:8px;align-items:center}
-.chip i{width:10px;height:10px;border-radius:50%;background:var(--faint)}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);overflow:hidden;display:flex;flex-direction:column;line-height:1.3;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+[hidden]{display:none!important}
+
+/* thin top bar: song, device, controls */
+.bar{display:flex;align-items:center;gap:14px;padding:12px max(16px,2vw);flex:none}
+.np{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.np b{font-size:18px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np span{font-size:15px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{padding:8px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--dim);font-size:14px;display:flex;gap:8px;align-items:center;white-space:nowrap}
+.chip i{width:9px;height:9px;border-radius:50%;background:var(--faint)}
 .chip.ok i{background:var(--ok)} .chip.bad i{background:var(--bad)} .chip.warn i{background:var(--warn)}
-.grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
-@media (max-width:900px){.grid{grid-template-columns:1fr}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px}
-.card h2{margin:0 0 12px;font-size:14px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
-.title{font-size:clamp(28px,3.4vw,46px);font-weight:700;line-height:1.1;word-break:break-word}
-.artist{font-size:clamp(18px,2vw,26px);color:var(--dim);margin-top:6px}
-.device{margin-top:14px;font-size:17px}
-.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:16px}
-.bar div{height:100%;width:0;background:var(--accent)}
-.time{display:flex;justify-content:space-between;color:var(--dim);font-size:16px;margin-top:6px;font-variant-numeric:tabular-nums}
-.lyric{font-size:clamp(26px,3vw,40px);font-weight:700;min-height:1.3em;line-height:1.2}
-.next{font-size:clamp(18px,2vw,26px);color:var(--faint);margin-top:10px;min-height:1.3em}
-.lstat{margin-top:14px;color:var(--dim);font-size:15px}
-.checks{list-style:none;margin:0;padding:0;display:grid;gap:10px;font-size:17px}
-.checks li{display:grid;grid-template-columns:28px 1fr;gap:6px;align-items:start}
-.checks b{font-weight:700}
-.checks .y{color:var(--ok)} .checks .n{color:var(--bad)} .checks .w{color:var(--warn)} .checks .q{color:var(--faint)}
-.checks small{display:block;color:var(--dim);font-size:14px}
-label{display:block;color:var(--dim);font-size:15px;margin:12px 0 6px}
+.tbtn{min-width:52px;height:48px;padding:0 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);font-size:17px;font-weight:600}
+@media (max-width:640px){.bar{flex-wrap:wrap;gap:10px}.np{flex-basis:100%}.chip{flex:1;min-width:0;overflow:hidden}.tbtn{min-width:48px;padding:0 10px}}
+.prog{height:4px;background:var(--line);flex:none;margin:0 max(16px,2vw)}
+.prog div{height:100%;width:0;background:var(--accent);border-radius:2px}
+
+/* the lyrics */
+#stage{position:relative;flex:1;min-height:0;overflow:hidden;
+  -webkit-mask-image:linear-gradient(transparent 0,#000 14%,#000 80%,transparent 100%);mask-image:linear-gradient(transparent 0,#000 14%,#000 80%,transparent 100%)}
+#lines{position:absolute;left:0;right:0;top:0;will-change:transform;transition:transform .5s cubic-bezier(.25,.8,.3,1)}
+.ln{max-width:min(94%,1500px);margin:0 auto;text-align:center;font-weight:800;letter-spacing:-.01em;
+  padding:calc(var(--ls) * 10px) 0;font-size:calc(var(--ls) * clamp(24px,2.9vw,56px));color:var(--faint);opacity:.55;
+  transition:color .35s ease,opacity .35s ease}
+.ln.near{color:#a9b3bd;opacity:.85}
+.ln.cur{font-size:calc(var(--ls) * clamp(40px,5.8vw,112px));color:var(--ink);opacity:1;text-shadow:0 0 28px rgba(30,215,96,.25)}
+.ln.cur.gap{color:var(--accent)}
+#msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px}
+#msg b{font-size:calc(var(--ls) * clamp(30px,4vw,64px));font-weight:800}
+#msg span{font-size:clamp(17px,1.6vw,24px);color:var(--dim);max-width:900px}
+#plain{position:absolute;inset:0;overflow-y:auto;padding:24px max(16px,4vw) 80px;text-align:center;white-space:pre-line;
+  font-size:calc(var(--ls) * clamp(22px,2.4vw,40px));font-weight:700;color:#c8d0d8;-webkit-user-select:text;user-select:text}
+#plain small{display:block;font-size:16px;color:var(--warn);font-weight:600;margin-bottom:18px}
+
+/* sign-in */
+#setup{margin:auto;width:min(720px,calc(100% - 32px));background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px;-webkit-user-select:text;user-select:text}
+#setup h2{margin:0 0 10px;font-size:24px}
+#setup p{color:var(--dim);margin:6px 0}
+label{display:block;color:var(--dim);font-size:15px;margin:14px 0 6px}
 input{width:100%;font:inherit;font-size:18px;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .btns{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
-button{font:inherit;font-size:17px;font-weight:600;min-height:56px;padding:0 24px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
-button.primary{background:var(--accent);border-color:var(--accent);color:#062b14}
-code{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:15px;word-break:break-all;user-select:all}
-ol{margin:8px 0 0;padding-left:22px;color:var(--dim);display:grid;gap:6px}
-ol b{color:var(--ink)}
-#log{font:13px ui-monospace,Menlo,Consolas,monospace;color:var(--dim);white-space:pre-wrap;max-height:220px;overflow:auto;margin:0}
-.full{grid-column:1/-1}
-[hidden]{display:none!important}
+.btns button{min-height:56px;padding:0 24px;border-radius:14px;border:1px solid var(--line);background:var(--bg);font-size:17px;font-weight:600}
+.btns .primary{background:var(--accent);border-color:var(--accent);color:#062b14}
+code{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:3px 8px;font-size:14px;word-break:break-all}
+
+/* details panel */
+#details{position:fixed;inset:0;background:rgba(5,7,9,.9);display:flex;align-items:flex-start;justify-content:center;padding:24px 16px;overflow-y:auto;z-index:5}
+.sheet{width:min(900px,100%);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px;display:grid;gap:18px;-webkit-user-select:text;user-select:text}
+.sheet h2{margin:0;font-size:14px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:17px}
+.row .val{min-width:110px;text-align:center;font-variant-numeric:tabular-nums}
+.checks{list-style:none;margin:0;padding:0;display:grid;gap:10px;font-size:17px}
+.checks li{display:grid;grid-template-columns:26px 1fr;gap:6px}
+.checks .y{color:var(--ok)} .checks .n{color:var(--bad)} .checks .w{color:var(--warn)} .checks .q{color:var(--faint)}
+.checks small{display:block;color:var(--dim);font-size:14px}
+#log{font:13px ui-monospace,Menlo,Consolas,monospace;color:var(--dim);white-space:pre-wrap;max-height:200px;overflow:auto;margin:0}
 </style>
 </head>
 <body>
-<header>
-  <h1>Spotify test</h1>
+<header class="bar" id="bar">
+  <div class="np"><b id="title">Car Karaoke</b><span id="artist"></span></div>
   <div class="chip" id="chip"><i></i><span>Not signed in</span></div>
+  <button class="tbtn" id="smaller" aria-label="Smaller lyrics">A−</button>
+  <button class="tbtn" id="bigger" aria-label="Bigger lyrics">A+</button>
+  <button class="tbtn" id="openDetails">Details</button>
 </header>
+<div class="prog"><div id="fill"></div></div>
 
-<div class="grid">
-  <section class="card full" id="setup">
-    <h2>Connect Spotify</h2>
-    <ol>
-      <li>In your Spotify developer app (developer.spotify.com/dashboard → your app → <b>Settings → Edit</b>), add this <b>Redirect URI</b> and save:<br><code id="redir"></code></li>
-      <li>Copy the app's <b>Client ID</b> (not the secret) and paste it here.</li>
-    </ol>
-    <label for="cid">Spotify Client ID</label>
-    <input id="cid" autocomplete="off" spellcheck="false" placeholder="32 letters and numbers">
-    <div class="btns"><button class="primary" id="connect">Connect Spotify</button></div>
-    <p class="lstat" id="setupNote"></p>
-  </section>
+<section id="setup">
+  <h2>Connect Spotify</h2>
+  <p>Add this <b>Redirect URI</b> in your Spotify developer app (Dashboard → your app → Settings → Edit):<br><code id="redir"></code></p>
+  <label for="cid">Spotify Client ID</label>
+  <input id="cid" autocomplete="off" spellcheck="false" placeholder="32 letters and numbers">
+  <div class="btns"><button class="primary" id="connect">Connect Spotify</button></div>
+  <p id="setupNote"></p>
+</section>
 
-  <section class="card">
-    <h2>Spotify says is playing</h2>
-    <div class="title" id="title">—</div>
-    <div class="artist" id="artist"></div>
-    <div class="device" id="device"></div>
-    <div class="bar"><div id="fill"></div></div>
-    <div class="time"><span id="pos">0:00.0</span><span id="state"></span><span id="dur">0:00</span></div>
-  </section>
+<main id="stage" hidden>
+  <div id="lines"></div>
+  <div id="plain" hidden></div>
+  <div id="msg"><b id="msgBig"></b><span id="msgSmall"></span></div>
+</main>
 
-  <section class="card">
-    <h2>Lyrics at this moment</h2>
-    <div class="lyric" id="lyric"></div>
-    <div class="next" id="next"></div>
-    <div class="lstat" id="lstat">Waiting for a song</div>
-  </section>
-
-  <section class="card">
-    <h2>Checks</h2>
-    <ul class="checks" id="checks"></ul>
-    <div class="btns" id="ctl" hidden><button id="now">Check now</button><button id="off">Disconnect</button></div>
-  </section>
-
-  <section class="card">
-    <h2>Log</h2>
-    <pre id="log"></pre>
-  </section>
+<div id="details" hidden>
+  <div class="sheet">
+    <div class="row" style="justify-content:space-between"><h2>Details</h2><button class="tbtn" id="closeDetails">Close</button></div>
+    <div>
+      <h2 style="margin-bottom:10px">Lyrics timing</h2>
+      <div class="row">
+        <button class="tbtn" id="early" aria-label="Lyrics are ahead of the singer">Lyrics ahead −0.25 s</button>
+        <span class="val" id="offv">0.00 s</span>
+        <button class="tbtn" id="late" aria-label="Lyrics are behind the singer">Lyrics behind +0.25 s</button>
+        <button class="tbtn" id="offReset">Reset</button>
+      </div>
+      <div class="row" style="margin-top:10px;color:var(--dim);font-size:15px"><span id="pos">0:00.0</span>&nbsp;/&nbsp;<span id="dur">0:00</span>&nbsp;·&nbsp;<span id="state"></span>&nbsp;·&nbsp;<span id="device"></span></div>
+    </div>
+    <div><h2 style="margin-bottom:10px">Checks</h2><ul class="checks" id="checks"></ul></div>
+    <div class="btns" id="ctl"><button id="now">Check Spotify now</button><button id="off">Disconnect</button></div>
+    <div><h2 style="margin-bottom:10px">Log</h2><pre id="log"></pre></div>
+  </div>
 </div>
 
 <script>
@@ -133,10 +153,11 @@ ol b{color:var(--ink)}
     cid: store.get('cid', ''), token: store.get('token', null),
     lastOk: 0, lastMs: 0, polls: 0, fails: 0, backoff: 0, inflight: false, refreshed: 0,
     item: null, playing: false, posAt: 0, posT: 0, device: null, sawCar: false, everPlaying: false, type: '',
-    lyr: null, lyrKey: '', lyrMsg: 'Waiting for a song', lyrFound: null
+    lyr: null, plain: '', lyrKey: '', lyrMsg: 'Waiting for a song', lyrFound: null,
+    offset: store.get('offset', 0), scale: store.get('scale', 1), cur: -2
   };
 
-  // A Client ID can also arrive in the address: .../test/#cid=XXXX (handy as a car bookmark).
+  // A Client ID can also arrive in the address: ...#cid=XXXX (handy as a car bookmark).
   var hm = /cid=([A-Za-z0-9]{20,40})/.exec(location.hash);
   if (hm) { S.cid = hm[1]; store.set('cid', S.cid); history.replaceState(null, '', REDIRECT + location.search); }
 
@@ -209,7 +230,12 @@ ol b{color:var(--ink)}
       if (res.status === 204) { S.lastOk = Date.now(); S.item = null; S.playing = false; S.device = null; render(); return; }
       if (res.status === 401) { S.token.exp = 0; log('Spotify: sign-in expired, renewing'); return; }
       if (res.status === 403) { S.backoff = Date.now() + 30000; S.fails++; log('Spotify refused (403). Is your Spotify account added under User Management in the developer app, and is Premium active?'); render(); return; }
-      if (res.status === 429) { var ra = parseInt(res.headers.get('Retry-After') || '30', 10); S.backoff = Date.now() + Math.min(600, Math.max(5, ra)) * 1000; log('Spotify asked to slow down for ' + ra + ' s'); return; }
+      if (res.status === 429) {
+        var ra = parseInt(res.headers.get('Retry-After') || '30', 10), why = '';
+        try { why = ((await res.json()).error || {}).reason || ''; } catch (e) {}
+        S.backoff = Date.now() + Math.min(why === 'QUOTA_EXCEEDED' ? 3600 : 600, Math.max(5, ra)) * 1000;
+        log(why === 'QUOTA_EXCEEDED' ? 'Spotify quota used up: pausing for ' + ra + ' s' : 'Spotify asked to slow down for ' + ra + ' s'); return;
+      }
       if (!res.ok) { S.fails++; log('Spotify error ' + res.status); render(); return; }
       var j = await res.json();
       S.lastOk = Date.now();
@@ -247,7 +273,7 @@ ol b{color:var(--ink)}
     return out.sort(function (a, b) { return a.t - b.t; });
   }
   async function loadLyrics(it) {
-    var key = it.id; S.lyrKey = key; S.lyr = null; S.lyrFound = null; S.lyrMsg = 'Looking up lyrics…'; render();
+    var key = it.id; S.lyrKey = key; S.lyr = null; S.plain = ''; S.lyrFound = null; S.lyrMsg = 'Looking up lyrics…'; buildLines(); render();
     if (S.type === 'episode') { S.lyrMsg = 'A podcast, no lyrics'; S.lyrFound = false; render(); return; }
     var art = (it.artists && it.artists[0] && it.artists[0].name) || '', dur = Math.round((it.duration_ms || 0) / 1000);
     var got = null, t0 = performance.now();
@@ -270,11 +296,41 @@ ol b{color:var(--ink)}
     if (S.lyrKey !== key) return;
     var ms = Math.round(performance.now() - t0);
     if (got && got.syncedLyrics) { S.lyr = parseLrc(got.syncedLyrics); S.lyrFound = true; S.lyrMsg = 'Timed lyrics found (' + S.lyr.length + ' lines, ' + ms + ' ms)'; }
-    else if (got && got.plainLyrics) { S.lyrFound = 'plain'; S.lyrMsg = 'Only untimed lyrics exist for this song'; }
+    else if (got && got.plainLyrics) { S.plain = got.plainLyrics; S.lyrFound = 'plain'; S.lyrMsg = 'Only untimed lyrics exist for this song'; }
     else if (got && got.instrumental) { S.lyrFound = 'plain'; S.lyrMsg = 'Instrumental'; }
     else { S.lyrFound = false; S.lyrMsg = 'No lyrics found for this song'; }
     log(S.lyrMsg);
-    render();
+    buildLines(); render();
+  }
+
+  // ---------- the karaoke lines ----------
+  var lineEls = [];
+  function buildLines() {
+    var box = $('lines'); box.innerHTML = ''; lineEls = []; S.cur = -2;
+    if (S.lyr && S.lyr.length) {
+      // A music-note line covers the intro, so the first sung line starts as "next".
+      if (S.lyr[0].t > 1) S.lyr.unshift({ t: 0, x: '' });
+      S.lyr.forEach(function (l) {
+        var d = document.createElement('div'); d.className = 'ln';
+        if (l.x) d.textContent = l.x; else { d.textContent = '♪'; d.classList.add('gap'); }
+        box.appendChild(d); lineEls.push(d);
+      });
+    }
+    $('plain').hidden = !(S.lyrFound === 'plain' && S.plain);
+    if (!$('plain').hidden) $('plain').innerHTML = '<small>No timing for this song, so these lyrics don’t scroll by themselves</small>' + esc(S.plain);
+  }
+  function place(i) {
+    if (!lineEls.length) return;
+    var k = Math.max(0, i), el = lineEls[k], stageH = $('stage').clientHeight;
+    $('lines').style.transform = 'translateY(' + Math.round(stageH * 0.42 - (el.offsetTop + el.offsetHeight / 2)) + 'px)';
+  }
+  function setCurrent(i) {
+    if (i === S.cur) return;
+    lineEls.forEach(function (el, k) {
+      el.classList.toggle('cur', k === i);
+      el.classList.toggle('near', k !== i && Math.abs(k - i) === 1);
+    });
+    S.cur = i; place(i);
   }
 
   // ---------- drawing ----------
@@ -289,19 +345,30 @@ ol b{color:var(--ink)}
   }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function render() {
-    var signed = !!S.token;
-    $('setup').hidden = signed; $('ctl').hidden = !signed;
+    var signed = !!S.token, it = S.item;
+    $('setup').hidden = signed; $('stage').hidden = !signed; $('ctl').hidden = !signed;
     var chip = $('chip'), cs = chip.querySelector('span'), age = S.lastOk ? (Date.now() - S.lastOk) / 1000 : Infinity;
+    var dvName = S.device ? S.device.name : '';
     if (!signed) { chip.className = 'chip'; cs.textContent = 'Not signed in'; }
-    else if (age < 10) { chip.className = 'chip ok'; cs.textContent = 'Connected · answered in ' + S.lastMs + ' ms'; }
-    else if (S.polls === 0) { chip.className = 'chip warn'; cs.textContent = 'Signed in, asking Spotify…'; }
+    else if (age < 10) { chip.className = 'chip ok'; cs.textContent = dvName ? 'Spotify · ' + dvName : 'Spotify connected'; }
+    else if (S.polls === 0) { chip.className = 'chip warn'; cs.textContent = 'Asking Spotify…'; }
     else { chip.className = 'chip bad'; cs.textContent = 'No answer for ' + Math.round(age) + ' s'; }
 
-    var it = S.item;
-    $('title').textContent = it ? it.name : (signed && S.lastOk ? 'Nothing playing' : '—');
-    $('artist').textContent = it ? artists(it) : (signed && S.lastOk ? 'Play a song in the car’s Spotify app' : '');
-    $('device').innerHTML = S.device ? 'On: <b>' + esc(S.device.name) + '</b> <span style="color:var(--dim)">(' + esc(S.device.type) + ')</span>' : '';
-    $('state').textContent = it ? (S.playing ? 'Playing' : 'Paused') : '';
+    $('title').textContent = it ? it.name : 'Car Karaoke';
+    $('artist').textContent = it ? artists(it) : (signed ? (S.lastOk ? 'Nothing playing' : '') : 'Connect Spotify to start');
+    $('device').textContent = S.device ? 'On ' + S.device.name + ' (' + S.device.type + ')' : 'No device';
+    $('state').textContent = it ? (S.playing ? 'Playing' : 'Paused') : 'Nothing playing';
+
+    // Big message when there is nothing to sing along to.
+    var big = '', small = '';
+    if (signed) {
+      if (!it) { big = S.lastOk ? 'Play a song' : 'Connecting to Spotify…'; small = S.lastOk ? 'Start something in the car’s Spotify app. The lyrics appear here.' : ''; }
+      else if (S.lyrFound === null) { big = '♪'; small = 'Looking up the lyrics…'; }
+      else if (S.lyrFound === false) { big = it.name; small = S.lyrMsg; }
+      else if (S.lyrFound === 'plain' && !S.plain) { big = '♪'; small = S.lyrMsg; }
+    }
+    $('msg').hidden = !big; $('msgBig').textContent = big; $('msgSmall').textContent = small;
+    $('lines').hidden = !(it && S.lyrFound === true);
 
     var ch = [];
     ch.push(row(signed ? 'y' : 'n', signed ? 'Signed in to Spotify' : 'Not signed in yet', S.refreshed ? 'Sign-in renewed by itself at ' + new Date(S.refreshed).toLocaleTimeString() : ''));
@@ -317,29 +384,46 @@ ol b{color:var(--ink)}
       canStore ? 'First opened ' + new Date(firstSeen).toLocaleString() + '. Reopen the page later: if it still says visit 1, the browser forgets.' : 'You would need to sign in every time'));
     $('checks').innerHTML = ch.join('');
   }
-  // Position, bar and lyric line move every frame between Spotify's answers.
+  // Every frame: progress bar, clock and the current lyric line, between Spotify's answers.
   function frame() {
     var it = S.item, p = pos(), d = it ? (it.duration_ms || 0) / 1000 : 0;
     if (it && p > d) p = d;
     $('pos').textContent = it ? fmt(p, true) : '0:00.0';
     $('dur').textContent = it ? fmt(d) : '0:00';
     $('fill').style.width = it && d ? (100 * p / d).toFixed(2) + '%' : '0';
-    var cur = '', nxt = '';
-    if (it && S.lyr && S.lyr.length) {
-      var i = -1; for (var k = 0; k < S.lyr.length; k++) { if (S.lyr[k].t <= p + 0.15) i = k; else break; }
-      cur = i >= 0 ? (S.lyr[i].x || '♪') : '♪'; nxt = S.lyr[i + 1] ? S.lyr[i + 1].x : '';
+    if (it && S.lyr && lineEls.length) {
+      var q = p + S.offset + 0.15, i = 0;
+      for (var k = 0; k < S.lyr.length; k++) { if (S.lyr[k].t <= q) i = k; else break; }
+      setCurrent(i);
     }
-    $('lyric').textContent = cur; $('next').textContent = nxt;
-    $('lstat').textContent = it ? S.lyrMsg : (S.token ? 'Waiting for a song' : 'Sign in first');
     requestAnimationFrame(frame);
   }
 
-  // ---------- start ----------
+  // ---------- controls ----------
+  function setScale(v) {
+    S.scale = Math.max(0.6, Math.min(1.6, Math.round(v * 10) / 10)); store.set('scale', S.scale);
+    document.documentElement.style.setProperty('--ls', S.scale);
+    setTimeout(function () { place(S.cur); }, 380);
+  }
+  function setOffset(v) {
+    S.offset = Math.max(-5, Math.min(5, Math.round(v * 100) / 100)); store.set('offset', S.offset);
+    $('offv').textContent = (S.offset > 0 ? '+' : '') + S.offset.toFixed(2) + ' s';
+  }
   $('redir').textContent = REDIRECT;
   $('cid').value = S.cid;
   $('connect').addEventListener('click', function () { connect().catch(function (e) { $('setupNote').textContent = 'Couldn’t start the sign-in: ' + (e && e.message || e); }); });
   $('now').addEventListener('click', function () { S.backoff = 0; poll(); });
-  $('off').addEventListener('click', function () { store.del('token'); S.token = null; S.item = null; S.device = null; S.lastOk = 0; log('Disconnected'); render(); });
+  $('off').addEventListener('click', function () { store.del('token'); S.token = null; S.item = null; S.device = null; S.lastOk = 0; log('Disconnected'); $('details').hidden = true; render(); });
+  $('bigger').addEventListener('click', function () { setScale(S.scale + 0.1); });
+  $('smaller').addEventListener('click', function () { setScale(S.scale - 0.1); });
+  $('openDetails').addEventListener('click', function () { $('details').hidden = false; render(); });
+  $('closeDetails').addEventListener('click', function () { $('details').hidden = true; });
+  $('early').addEventListener('click', function () { setOffset(S.offset - 0.25); });
+  $('late').addEventListener('click', function () { setOffset(S.offset + 0.25); });
+  $('offReset').addEventListener('click', function () { setOffset(0); });
+  window.addEventListener('resize', function () { place(S.cur); });
+  setScale(S.scale); setOffset(S.offset);
+
   log(canStore ? 'Page opened (visit ' + visits + ' in this browser)' : 'Page opened (this browser can’t save settings)');
   handleRedirect().then(function () {
     render(); poll();
